@@ -1,4 +1,4 @@
-import { h, api, toast, safely, card, empty, form, fmtDate, fmtTime, today } from "./ui.js";
+import { h, api, toast, safely, card, empty, form, fmtDate, fmtTime, today, ring, donut, bars, PALETTE } from "./ui.js";
 import { canSpeak, speak } from "./voice.js";
 
 const PRIORITY = { 1: "High", 2: "Medium", 3: "Low" };
@@ -8,9 +8,28 @@ const del = (label, path, refresh) => h("button", { class: "ghost", "aria-label"
   await api(path, "DELETE"); await refresh();
 }) }, "✕");
 const progressBar = (pct) => h("div", { class: "bar", role: "progressbar", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100 }, h("i", { style: `width:${Math.min(100, pct)}%` }));
-const chart = (days, values, unit) => h("div", { class: "chart", role: "img", "aria-label": `${unit}: ${days.map((d, i) => `${d} ${values[i]}`).join(", ")}` },
-  days.map((d, i) => h("div", {}, h("span", {}, values[i] || ""), h("i", { style: `height:${(values[i] / Math.max(1, ...values)) * 75}%` }),
-    new Date(d + "T00:00").toLocaleDateString(undefined, { weekday: "short" }))));
+const chart = (days, values, unit) => bars(days, values, unit);
+const wide = (title, ...body) => h("section", { class: "card span2" }, h("h2", {}, title), ...body);
+
+// Four headline rings, shared by Home and My Progress.
+function kpiCards(state, p) {
+  const cur = state.user.settings.currency, money = (n) => cur + Math.round(n).toLocaleString();
+  const kpi = (title, pct, text, sub, from, to) => h("section", { class: "card kpi" },
+    ring({ pct, text, from, to, label: title, size: 88, stroke: 10 }), h("div", { class: "grow" }, h("div", { class: "muted small" }, title), h("div", { class: "kpi-sub" }, sub)));
+  const doneHabits = p.habits.filter((x) => x.done_today).length;
+  const avgGoal = p.goals.length ? Math.round(p.goals.reduce((a, g) => a + g.progress, 0) / p.goals.length) : 0;
+  const used = p.budget ? Math.round((100 * p.spent) / p.budget) : 0;
+  return [
+    kpi("Task completion", p.completion_rate ?? 0, p.completion_rate === null ? "–" : p.completion_rate + "%", `${p.done_total} of ${p.total} tasks done`, "var(--violet)", "var(--blue)"),
+    kpi("Habits today", p.habits.length ? (100 * doneHabits) / p.habits.length : 0, `${doneHabits}/${p.habits.length}`, p.habits.length ? "habits ticked off" : "No habits yet", "var(--good)", "var(--blue)"),
+    kpi("Goal progress", avgGoal, p.goals.length ? avgGoal + "%" : "–", p.goals.length ? `average of ${p.goals.length} goal(s)` : "No goals yet", "var(--c6)", "var(--violet)"),
+    kpi("Monthly budget", Math.min(100, used), p.budget ? used + "%" : "–", p.budget ? `${money(p.spent)} of ${money(p.budget)}` : "Set a budget in Finance", used > 80 ? "var(--warn)" : "var(--blue)", used > 100 ? "var(--bad)" : used > 80 ? "var(--bad)" : "var(--good)"),
+  ];
+}
+const statusDonut = (p) => donut({ text: String(p.total), sub: "tasks", segments: [
+  { label: "Done", value: p.done_total, color: "var(--good)" },
+  { label: "Open", value: p.open - p.overdue, color: "var(--blue)" },
+  { label: "Overdue", value: p.overdue, color: "var(--bad)" }] });
 
 function taskRow(t, refresh) {
   const overdue = !t.done && t.due_date && t.due_date < today();
@@ -56,13 +75,13 @@ async function home(state, refresh) {
         h("p", {}, `${d.due_today} task(s) due today or overdue · ${d.events.length} item(s) on your timetable`),
         h("div", { class: "row" }, quick("Plan my day", "schedule"), quick("Add task", "tasks"), quick("Ask ARIA", "chat"), quick("Log expense", "finance"))),
       h("button", { class: "orb", "aria-label": "Talk to ARIA", onclick: state.voice }, "🎙")),
-    h("div", { class: "stats" }, stat(p.open, "open tasks"), stat(p.done_week, "done in 7 days"), stat(p.overdue, "overdue"),
-      stat(p.completion_rate === null ? "–" : p.completion_rate + "%", "all-time completion")),
+    h("div", { class: "kpis" }, ...kpiCards(state, p)),
+    h("div", { class: "grid" }, wide("Tasks completed, last 7 days", chart(p.days, p.completed, "Tasks completed")), card("Task status", statusDonut(p))),
     h("div", { class: "grid" },
       card("Upcoming tasks", d.tasks.length ? d.tasks.map((t) => taskRow(t, refresh)) : empty("No open tasks. Add one, or tell ARIA “add task …”.")),
       card("Today's schedule", d.events.length ? d.events.map((e) => eventRow(e)) : empty("Nothing scheduled. Try “Plan my day”.")),
       card("Reminders", d.reminders.length ? d.reminders.map((r) => h("div", { class: "item" }, h("div", { class: "grow" }, r.text), h("span", { class: "tag" }, `${fmtDate(r.due_at)} ${fmtTime(r.due_at)}`))) : empty("No upcoming reminders.")),
-      card("Goal progress", p.goals.length ? p.goals.map((g) => h("div", { class: "item" }, h("div", { class: "grow" }, g.title, progressBar(g.progress)), h("span", { class: "tag" }, g.progress + "%"))) : empty("No goals yet. Add one under Progress."))),
+      card("Goal progress", p.goals.length ? p.goals.map((g) => h("div", { class: "item" }, ring({ pct: g.progress, size: 52, stroke: 6, label: g.title }), h("div", { class: "grow" }, g.title))) : empty("No goals yet. Add one under Progress."))),
   ];
 }
 
@@ -191,9 +210,11 @@ async function progress(state, refresh) {
   return [
     ...head("My Progress", "Built only from what you've recorded."),
     h("a", { href: "/api/reports/weekly.pdf" }, h("button", {}, "Download weekly report (PDF)")),
+    h("div", { class: "kpis" }, ...kpiCards(state, p)),
     p.suggestions.length > 0 && h("div", { class: "grid" }, card("Observations", p.suggestions.map((s) => h("p", {}, s)))),
     h("div", { class: "grid" },
-      card(`Tasks completed: ${p.done_week} in 7 days`, chart(p.days, p.completed, "Tasks completed")),
+      wide(`Tasks completed: ${p.done_week} in 7 days`, chart(p.days, p.completed, "Tasks completed")),
+      card("Task status", statusDonut(p)),
       card("Goals",
         form([{ name: "title", label: "New goal", required: true, wide: true }, { name: "target_date", label: "Target", type: "date" }],
           "Add goal", async (v) => { await api("/goals", "POST", v); await refresh(); }),
@@ -240,7 +261,8 @@ async function finance(state, refresh) {
     h("div", { class: "grid" },
       card("This month", h("p", {}, `Spent ${money(p.spent)}` + (p.budget ? ` of ${money(p.budget)}` : "")),
         p.budget > 0 && progressBar(Math.round((100 * p.spent) / p.budget)),
-        Object.entries(p.spending).map(([k, v]) => h("div", { class: "item" }, h("div", { class: "grow" }, k), h("span", {}, money(v)))),
+        Object.keys(p.spending).length ? donut({ text: money(p.spent), sub: "spent", format: money, segments: Object.entries(p.spending).sort((a, b) => b[1] - a[1])
+          .map(([k, v], i) => ({ label: k, value: v, color: PALETTE[i % PALETTE.length] })) }) : empty("No spending recorded this month."),
         h("p", {}, `Total recorded savings: ${money(p.saved)}`),
         form([{ name: "budget", label: "Monthly budget", type: "number", min: 0, value: p.budget || "" }], "Save budget",
           async (v) => { state.user = await api("/settings", "PATCH", v); await refresh(); })),
