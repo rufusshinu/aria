@@ -5,6 +5,45 @@ const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 export const canListen = Boolean(Recognition);
 export const canSpeak = "speechSynthesis" in window;
 
+let activeDictation = null;
+export function stopDictation() {
+  const rec = activeDictation;
+  activeDictation = null;
+  try { rec?.abort(); } catch { /* already stopped */ }
+}
+
+// Speech to text into an input box. onState gets "listening", "error" (with a code) or "idle".
+export function dictate(input, settings, onState) {
+  stopDictation();
+  if (!canListen) { onState("error", "unsupported"); onState("idle"); return null; }
+  const rec = new Recognition();
+  rec.lang = settings.language || "en-IN";
+  rec.interimResults = true;
+  rec.continuous = true;
+  const base = input.value ? input.value.replace(/\s+$/, "") + " " : "";
+  let finalText = "";
+  rec.onresult = (e) => {
+    let interim = "";
+    for (let i = e.resultIndex || 0; i < e.results.length; i++) {
+      const piece = e.results[i][0].transcript;
+      if (e.results[i].isFinal) finalText += piece; else interim += piece;
+    }
+    input.value = (base + finalText + interim).slice(0, 4000);
+  };
+  rec.onerror = (e) => onState("error", e.error);
+  rec.onend = () => { if (activeDictation === rec) activeDictation = null; onState("idle"); };
+  try {
+    rec.start();
+  } catch {
+    onState("error", "start-failed");
+    onState("idle");
+    return null;
+  }
+  activeDictation = rec;
+  onState("listening");
+  return rec;
+}
+
 export function speak(text, settings, onend) {
   if (!canSpeak) return onend?.();
   speechSynthesis.cancel();
@@ -18,6 +57,7 @@ export function speak(text, settings, onend) {
 }
 
 export function openVoice(state, renderActions, onClose) {
+  stopDictation();
   let recognition = null, stream = null, audio = null, frame = 0, closed = false, mode = "idle", conversationId = null;
   const status = h("h2", { "data-testid": "voice-state" }, "Ready");
   const said = h("div", { class: "said muted" }, "Tap the orb and speak.");

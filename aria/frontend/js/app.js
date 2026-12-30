@@ -1,6 +1,6 @@
 import { h, api, toast, safely, form } from "./ui.js";
 import { ROUTES, actionCards } from "./views.js";
-import { openVoice, speak } from "./voice.js";
+import { openVoice, speak, stopDictation } from "./voice.js";
 
 const root = document.getElementById("root");
 const state = { user: null, conversation: null, day: null };
@@ -71,6 +71,7 @@ async function onboarding() {
 
 async function render() {
   if (!state.user) return;
+  stopDictation();
   const route = location.hash.slice(1) || "home";
   if (route === "onboarding") return onboarding();
   const id = ++renderId;
