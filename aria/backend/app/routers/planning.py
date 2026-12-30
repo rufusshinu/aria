@@ -227,7 +227,7 @@ def progress_data(db, user) -> dict:
         tips.append(f"You completed {done_week} task(s) in the last 7 days.")
     total = len(tasks)
     return {"days": [d.isoformat() for d in week], "completed": [completed[d] for d in week],
-            "done_week": done_week, "open": sum(not t.done for t in tasks), "overdue": len(overdue),
+            "done_week": done_week, "done_total": sum(t.done for t in tasks), "total": total, "open": sum(not t.done for t in tasks), "overdue": len(overdue),
             "completion_rate": round(100 * sum(t.done for t in tasks) / total) if total else None,
             "goals": goals, "habits": habits, "series": series,
             "spending": dict(spend), "spent": sum(spend.values()), "budget": budget,
