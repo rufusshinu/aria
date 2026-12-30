@@ -1,5 +1,5 @@
-import { h, api, toast, safely, card, empty, form, fmtDate, fmtTime, today, ring, donut, bars, PALETTE } from "./ui.js";
-import { canSpeak, speak } from "./voice.js";
+import { h, api, toast, safely, card, empty, form, fmtDate, fmtTime, today, ring, donut, bars, svg, PALETTE } from "./ui.js";
+import { canListen, canSpeak, speak, dictate, stopDictation } from "./voice.js";
 
 const PRIORITY = { 1: "High", 2: "Medium", 3: "Low" };
 const head = (title, sub) => [h("h1", {}, title), sub && h("p", { class: "muted" }, sub)];
@@ -115,9 +115,32 @@ async function chat(state) {
   picker.onchange = () => { state.conversation = Number(picker.value) || null; safely(load); };
   fill(conversations);
   await load();
+  const icon = (...paths) => svg("svg", { viewBox: "0 0 24 24", width: 20, height: 20, fill: "none", stroke: "currentColor", "stroke-width": 2,
+    "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, ...paths);
+  const MIC_ERRORS = {
+    "not-allowed": "Microphone permission was denied. Click the icon at the left of the address bar and allow the microphone.",
+    "service-not-allowed": "Microphone permission was denied. Click the icon at the left of the address bar and allow the microphone.",
+    "no-speech": "I didn't hear anything. Check that the right microphone is selected and speak closer to it.",
+    "audio-capture": "No microphone was found. Plug one in or choose another in Windows Sound settings.",
+    network: "The browser's speech service couldn't be reached. Check your internet connection.",
+    unsupported: "Dictation needs Chrome or Edge. This browser has no speech recognition.",
+  };
+  let dictating = null;
+  const dictateLabel = h("span", {}, "Dictate");
+  const dictateBtn = h("button", { type: "button", class: "dictate", title: "Speak instead of typing", "aria-label": "Dictate a message", "aria-pressed": "false",
+    onclick: () => {
+      if (dictating) return dictating.stop();
+      dictating = dictate(input, state.user.settings, (event, code) => {
+        if (event === "listening") { dictateBtn.classList.add("rec"); dictateBtn.setAttribute("aria-pressed", "true"); dictateLabel.textContent = "Stop"; }
+        if (event === "error" && code !== "aborted") toast(MIC_ERRORS[code] || `Dictation error: ${code}`, { error: true });
+        if (event === "idle") { dictating = null; dictateBtn.classList.remove("rec"); dictateBtn.setAttribute("aria-pressed", "false"); dictateLabel.textContent = "Dictate"; input.focus(); }
+      });
+    } },
+    icon(svg("rect", { x: 9, y: 2, width: 6, height: 12, rx: 3 }), svg("path", { d: "M5 11a7 7 0 0 0 14 0M12 18v4" })), dictateLabel);
   let busy = false;
   const send = (e) => {
     e.preventDefault();
+    stopDictation();
     const text = input.value.trim();
     if (!text || busy) return;
     busy = true;
@@ -142,7 +165,10 @@ async function chat(state) {
       state.conversation = null; fill(await api("/conversations")); await load();
     }) }, "Delete conversation")),
     log,
-    h("form", { class: "composer", onsubmit: send }, input, h("button", { type: "button", "aria-label": "Voice", onclick: state.voice }, "🎙"), h("button", { class: "primary" }, "Send")),
+    h("form", { class: "composer", onsubmit: send }, input, dictateBtn,
+      h("button", { type: "button", title: "Talk with ARIA out loud", "aria-label": "Voice conversation", onclick: state.voice },
+        icon(svg("path", { d: "M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" }))),
+      h("button", { class: "primary" }, "Send")),
   ];
 }
 
