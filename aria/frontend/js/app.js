@@ -117,6 +117,6 @@ try {
   state.user = await api("/me");
   start();
 } catch (e) {
-  if (e.status === 401) authScreen(true);
+  if (e.status === 401) authScreen(false); // returning users get "Sign in", not "Create account"
   else root.textContent = "ARIA's server can't be reached. Start it and reload this page.";
 }
