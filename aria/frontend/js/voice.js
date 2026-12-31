@@ -19,16 +19,11 @@ export function dictate(input, settings, onState) {
   const rec = new Recognition();
   rec.lang = settings.language || "en-IN";
   rec.interimResults = true;
-  rec.continuous = true;
+  rec.continuous = false; // one phrase per tap: continuous mode repeats words on phones
   const base = input.value ? input.value.replace(/\s+$/, "") + " " : "";
-  let finalText = "";
   rec.onresult = (e) => {
-    let interim = "";
-    for (let i = e.resultIndex || 0; i < e.results.length; i++) {
-      const piece = e.results[i][0].transcript;
-      if (e.results[i].isFinal) finalText += piece; else interim += piece;
-    }
-    input.value = (base + finalText + interim).slice(0, 4000);
+    const heard = Array.from(e.results, (r) => r[0].transcript).join("");
+    input.value = (base + heard).slice(0, 4000);
   };
   rec.onerror = (e) => onState("error", e.error);
   rec.onend = () => { if (activeDictation === rec) activeDictation = null; onState("idle"); };
@@ -80,9 +75,12 @@ export function openVoice(state, renderActions, onClose) {
 
   async function waveform() {
     try {
-      stream ??= await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (closed) return stream.getTracks().forEach((t) => t.stop());
-      audio ??= new AudioContext();
+      const turn = recognition;
+      const media = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (closed || mode !== "listening" || turn !== recognition) return media.getTracks().forEach((t) => t.stop());
+      stopWaveform();
+      stream = media;
+      audio = new AudioContext();
       const analyser = audio.createAnalyser();
       analyser.fftSize = 512;
       audio.createMediaStreamSource(stream).connect(analyser);
@@ -99,29 +97,47 @@ export function openVoice(state, renderActions, onClose) {
     } catch { /* the waveform is optional; recognition reports permission errors itself */ }
   }
 
+  // Release the mic after each turn; a held stream stops some phones from hearing the next one.
+  function stopWaveform() {
+    cancelAnimationFrame(frame);
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+    audio?.close();
+    audio = null;
+  }
+
   function stopListening() { recognition?.stop(); }
+
+  // Silence an old recognizer so its late "aborted"/"end" events can't reset the new one.
+  function dropRecognition() {
+    if (!recognition) return;
+    recognition.onresult = recognition.onerror = recognition.onend = null;
+    recognition.abort();
+    recognition = null;
+  }
 
   function listen() {
     if (!canListen || closed) return;
     speechSynthesis?.cancel(); // interrupt ARIA
-    recognition?.abort();
+    dropRecognition();
+    stopWaveform();
     recognition = new Recognition();
     recognition.lang = state.user.settings.language;
     recognition.interimResults = true;
-    let finalText = "";
+    let heard = "";
     recognition.onresult = (e) => {
-      let text = "";
-      for (const r of e.results) text += r[0].transcript;
-      said.textContent = text;
-      if (e.results[e.results.length - 1].isFinal) finalText = text;
+      heard = Array.from(e.results, (r) => r[0].transcript).join("");
+      said.textContent = heard;
     };
     recognition.onerror = (e) => {
+      heard = "";
       setMode("idle", "Ready");
       said.textContent = e.error === "not-allowed" ? "Microphone permission was denied. Allow it in your browser's site settings."
         : e.error === "no-speech" ? "I didn't hear anything." : `Voice error: ${e.error}`;
     };
     recognition.onend = () => {
-      if (finalText) send(finalText);
+      stopWaveform();
+      if (heard.trim()) send(heard.trim());
       else if (mode === "listening") setMode("idle", "Ready");
     };
     setMode("listening", "Listening…");
@@ -150,11 +166,9 @@ export function openVoice(state, renderActions, onClose) {
 
   function close() {
     closed = true;
-    recognition?.abort();
+    dropRecognition();
     speechSynthesis?.cancel();
-    cancelAnimationFrame(frame);
-    stream?.getTracks().forEach((t) => t.stop());
-    audio?.close();
+    stopWaveform();
     overlay.remove();
     onClose();
   }
