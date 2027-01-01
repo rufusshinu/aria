@@ -62,8 +62,16 @@ export function actionCards(list, after) {
   });
 }
 
+// ARIA's daily job: once a day it prepares today's timetable and waits for approval (or just does it at level 4).
+async function dailyPlan(refresh) {
+  try {
+    const { action } = await api("/schedule/auto", "POST");
+    return action ? [h("section", { class: "card span2 autoplan" }, h("h2", {}, "ARIA planned your day"), ...actionCards([action], refresh))] : [];
+  } catch { return []; }
+}
+
 async function home(state, refresh) {
-  const d = await api("/dashboard");
+  const [d, auto] = await Promise.all([api("/dashboard"), dailyPlan(refresh)]);
   const now = new Date(), hour = now.getHours(), p = d.progress;
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const stat = (n, label) => h("div", { class: "card stat" }, h("b", {}, n), h("span", { class: "muted small" }, label));
@@ -75,6 +83,7 @@ async function home(state, refresh) {
         h("p", {}, `${d.due_today} task(s) due today or overdue · ${d.events.length} item(s) on your timetable`),
         h("div", { class: "row" }, quick("Plan my day", "schedule"), quick("Add task", "tasks"), quick("Ask ARIA", "chat"), quick("Log expense", "finance"))),
       h("button", { class: "orb", "aria-label": "Talk to ARIA", onclick: state.voice }, "🎙")),
+    ...auto,
     h("div", { class: "kpis" }, ...kpiCards(state, p)),
     h("div", { class: "grid" }, wide("Tasks completed, last 7 days", chart(p.days, p.completed, "Tasks completed")), card("Task status", statusDonut(p))),
     h("div", { class: "grid" },
@@ -92,6 +101,7 @@ async function chat(state) {
   const [status, conversations] = await Promise.all([api("/status"), api("/conversations")]);
   const bubble = (m) => {
     const el = h("div", { class: "msg " + m.role }, m.content);
+    if (m.role === "user" && m.meta?.via === "voice") el.append(h("span", { class: "tag voice" }, "voice"));
     if (m.role === "assistant") {
       el.append(...actionCards(m.actions || []));
       for (const l of m.meta?.learned || [])
@@ -168,12 +178,14 @@ async function chat(state) {
     h("form", { class: "composer", onsubmit: send }, input, dictateBtn,
       h("button", { type: "button", title: "Talk with ARIA out loud", "aria-label": "Voice conversation", onclick: state.voice },
         icon(svg("path", { d: "M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" }))),
-      h("button", { class: "primary" }, "Send")),
+      h("button", { class: "primary send", type: "submit", title: "Send", "aria-label": "Send" },
+        icon(svg("path", { d: "M12 19V5M5 12l7-7 7 7" })))),
   ];
 }
 
 async function schedule(state, refresh) {
   const day = state.day || today();
+  const auto = day === today() ? await dailyPlan(refresh) : [];
   const { events } = await api(`/schedule?day=${day}`);
   const proposal = h("div", {});
   const picker = h("input", { type: "date", value: day, "aria-label": "Day", onchange: (e) => { state.day = e.target.value || null; refresh(); } });
@@ -191,6 +203,7 @@ async function schedule(state, refresh) {
   return [
     ...head("My Schedule", "Fixed events, repeating classes and planned work."),
     h("div", { class: "row" }, picker, h("button", { class: "primary", onclick: organise }, "Organise this day")),
+    ...auto,
     proposal,
     h("div", { class: "grid" },
       card("Timetable", events.length ? events.map((e) => eventRow(e, refresh)) : empty("Nothing on this day.")),
@@ -348,9 +361,10 @@ async function settings(state, refresh) {
       card("Permissions & privacy",
         select("level", "What ARIA may do", [[1, "1 · Observe: read only"], [2, "2 · Suggest actions"], [3, "3 · Prepare for my approval"], [4, "4 · Execute routine, reversible actions"]], true),
         toggle("remember", "Remember things I say", "Off stops new memories from conversations."),
+        toggle("auto_plan", "Plan my day automatically", "Each day ARIA prepares your timetable from open tasks. You approve it unless you chose level 4."),
         toggle("allow_sensitive", "Allow sensitive memories", "Health, money and identity details. Stored encrypted and never added to AI context from memory."),
         toggle("ai_consent", "Use external AI", status.configured
-          ? `Sends your messages, recent chat, tasks, today's timetable and non-sensitive memories to ${status.provider}.`
+          ? `Sends your messages, recent chat and a summary of your tasks, timetable, goals, habits, wellness totals, spending totals, settings and non-sensitive memories to ${status.provider}. That is how ARIA can see and help with the whole app.`
           : "No provider is configured on the server, so ARIA is offline. See the setup guide.")),
       card("Appearance & voice",
         select("theme", "Theme", [["dark", "Dark"], ["light", "Light"]]),

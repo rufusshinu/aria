@@ -1,4 +1,6 @@
 """Chat, onboarding, memory and the action log."""
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 from sqlalchemy import delete, select
@@ -45,6 +47,7 @@ class Confirmed(Strict):
 class ChatIn(Strict):
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: int | None = None
+    via: Literal["text", "voice"] = "text"
 
 
 class MemoryPatch(Strict):
@@ -193,7 +196,7 @@ def chat(body: ChatIn, user: User = Depends(current_user), db: Session = Depends
         conv = Conversation(user_id=user.id, title=title)
         db.add(conv)
         db.flush()
-    message = assistant.respond(db, user, conv.id, body.message)
+    message = assistant.respond(db, user, conv.id, body.message, body.via)
     db.commit()
     return {"conversation_id": conv.id, "message": _message(db, message)}
 

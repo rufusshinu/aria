@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api", tags=["account"])
 EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 DEFAULTS = {"level": 3, "ai_consent": False, "remember": True, "allow_sensitive": False,
             "theme": "dark", "speak_replies": False, "voice": "", "rate": 1.0, "language": "en-IN",
-            "budget": 0, "currency": "₹"}
+            "budget": 0, "currency": "₹", "auto_plan": True}
 _failures: dict[str, list[float]] = defaultdict(list)
 
 
@@ -48,6 +48,7 @@ class SettingsIn(Strict):
     language: str | None = Field(None, max_length=12)
     budget: float | None = Field(None, ge=0, le=1e10)
     currency: str | None = Field(None, max_length=4)
+    auto_plan: bool | None = None
 
 
 class DeleteAccount(Strict):

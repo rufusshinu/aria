@@ -58,7 +58,7 @@ export function speak(text, settings, onend) {
 
 export function openVoice(state, renderActions, onClose) {
   stopDictation();
-  let recognition = null, stream = null, audio = null, frame = 0, closed = false, mode = "idle", conversationId = null;
+  let recognition = null, stream = null, audio = null, frame = 0, closed = false, mode = "idle";
   const status = h("h2", { "data-testid": "voice-state" }, "Ready");
   const said = h("div", { class: "said muted" }, "Tap the orb and speak.");
   const actionBox = h("div", {});
@@ -133,8 +133,9 @@ export function openVoice(state, renderActions, onClose) {
   async function send(text) {
     setMode("thinking", "Thinking…");
     await safely(async () => {
-      const res = await api("/chat", "POST", { message: text, conversation_id: conversationId });
-      conversationId = res.conversation_id;
+      // Voice and typing share one conversation, so the chat page shows everything that was said.
+      const res = await api("/chat", "POST", { message: text, conversation_id: state.conversation, via: "voice" });
+      state.conversation = res.conversation_id;
       if (closed) return;
       said.textContent = `You: ${text}\n\nARIA: ${res.message.content}`;
       actionBox.replaceChildren(...renderActions(res.message.actions));

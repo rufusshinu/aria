@@ -80,3 +80,8 @@ main{padding:28px clamp(16px,3vw,40px) 110px;max-width:1150px;width:100%}
 .dictate.rec{border-color:var(--bad);color:var(--bad);animation:rec 1.2s ease-in-out infinite}
 @keyframes rec{50%{box-shadow:0 0 0 5px #ff6b8133}}
 @media (max-width:520px){.dictate span{display:none}}
+
+.send{width:42px;height:42px;padding:0;border-radius:50%;display:grid;place-items:center;flex:none}
+.send svg{width:22px;height:22px}
+.tag.voice{display:inline-block;margin-left:8px;font-size:11px;opacity:.8}
+.autoplan{border-color:var(--violet)}

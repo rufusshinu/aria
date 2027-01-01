@@ -148,6 +148,28 @@ def plan(day: date | None = None, user: User = Depends(current_user), db: Sessio
     return planner.plan_day(db, user, day or local_now(user.timezone).date())
 
 
+@router.post("/schedule/auto")
+def auto_plan(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """ARIA's daily job: prepare today's timetable once a day, following the user's permission level."""
+    today = local_now(user.timezone).date()
+    if not user.settings.get("auto_plan", True) or user.settings.get("level", 3) < 3:
+        return {"action": None}
+    if any(e.kind == "plan" for e in planner.events_on(db, user, today)):
+        return {"action": None}
+    recent = db.scalars(select(Action).where(Action.user_id == user.id, Action.type == "apply_plan")
+                        .order_by(Action.id.desc()).limit(40)).all()
+    todays = [a for a in recent if (a.args or {}).get("date") == today.isoformat() and a.status != "failed"]
+    if todays:  # already proposed today: show it while it waits, never nag after a dismissal
+        waiting = next((a for a in todays if a.status == "pending"), None)
+        return {"action": actions.public(waiting) if waiting else None}
+    try:
+        action, _ = actions.propose(db, user, "plan_day", {"date": today.isoformat()})
+    except ValueError:
+        return {"action": None}
+    db.commit()
+    return {"action": actions.public(action) if action else None}
+
+
 @router.post("/schedule/apply", status_code=201)
 def apply(body: actions.ApplyPlan, user: User = Depends(current_user), db: Session = Depends(get_db)):
     try:
