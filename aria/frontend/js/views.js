@@ -101,6 +101,7 @@ async function chat(state) {
   const [status, conversations] = await Promise.all([api("/status"), api("/conversations")]);
   const bubble = (m) => {
     const el = h("div", { class: "msg " + m.role }, m.content);
+    if (m.meta?.file) el.append(h("div", { class: "muted small" }, `📎 ${m.meta.file.name}`));
     if (m.role === "user" && m.meta?.via === "voice") el.append(h("span", { class: "tag voice" }, "voice"));
     if (m.role === "assistant") {
       el.append(...actionCards(m.actions || []));
@@ -147,24 +148,48 @@ async function chat(state) {
       });
     } },
     icon(svg("rect", { x: 9, y: 2, width: 6, height: 12, rx: 3 }), svg("path", { d: "M5 11a7 7 0 0 0 14 0M12 18v4" })), dictateLabel);
+  let attached = null;
+  const chip = h("div", { class: "row small" });
+  const filePicker = h("input", { type: "file", hidden: true, accept: ".pdf,.txt,.md,.csv,.json,.log,.py,.js,.ts,.html,.css,.java,.c,.cpp,.xml,.yaml,.yml" });
+  const attach = (file) => {
+    attached = file;
+    chip.replaceChildren(...(file ? [h("span", {}, `📎 ${file.name}`), h("button", { type: "button", class: "ghost small", onclick: () => attach(null) }, "Remove")] : []));
+    filePicker.value = "";
+  };
+  filePicker.onchange = () => {
+    const file = filePicker.files[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { filePicker.value = ""; return toast("The file is too big. The limit is 5 MB.", { error: true }); }
+    attach(file);
+  };
+  const toBase64 = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",")[1] || "");
+    reader.onerror = () => reject(new Error("Couldn't open that file."));
+    reader.readAsDataURL(file);
+  });
   let busy = false;
   const send = (e) => {
     e.preventDefault();
     stopDictation();
-    const text = input.value.trim();
+    const file = attached;
+    const text = input.value.trim() || (file ? "Please read this file and summarise it." : "");
     if (!text || busy) return;
     busy = true;
     safely(async () => {
       if (!state.conversation) log.replaceChildren();
       input.value = "";
-      show({ role: "user", content: text });
+      attach(null);
+      show({ role: "user", content: text, meta: file ? { file: { name: file.name } } : {} });
+      const pending = log.lastChild;
       try {
-        const res = await api("/chat", "POST", { message: text, conversation_id: state.conversation });
+        const upload = file ? { name: file.name, data: await toBase64(file) } : null;
+        const res = await api("/chat", "POST", { message: text, conversation_id: state.conversation, file: upload });
         state.conversation = res.conversation_id;
         show(res.message);
         if (state.user.settings.speak_replies) speak(res.message.content, state.user.settings);
         fill(await api("/conversations"));
-      } catch (err) { input.value = text; throw err; }
+      } catch (err) { pending.remove(); input.value = text; attach(file); throw err; }
     }).finally(() => (busy = false));
   };
   return [
@@ -175,7 +200,11 @@ async function chat(state) {
       state.conversation = null; fill(await api("/conversations")); await load();
     }) }, "Delete conversation")),
     log,
-    h("form", { class: "composer", onsubmit: send }, input, dictateBtn,
+    chip, filePicker,
+    h("form", { class: "composer", onsubmit: send },
+      h("button", { type: "button", title: "Upload a file", "aria-label": "Upload a file", onclick: () => filePicker.click() },
+        icon(svg("path", { d: "M12 5v14M5 12h14" }))),
+      input, dictateBtn,
       h("button", { type: "button", title: "Talk with ARIA out loud", "aria-label": "Voice conversation", onclick: state.voice },
         icon(svg("path", { d: "M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" }))),
       h("button", { class: "primary send", type: "submit", title: "Send", "aria-label": "Send" },
